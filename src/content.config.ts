@@ -14,6 +14,7 @@ const blog = defineCollection({
 			pubDate: z.coerce.date(),
 			updatedDate: z.coerce.date().optional(),
 			heroImage: z.optional(image()),
+			translationKey: z.string().trim().min(1).optional(),
 			lang: z.enum(['pt', 'en']).default('pt'),
 			tags: z.array(z.string()).default([]),
 			// Extended fields for rich blog structure

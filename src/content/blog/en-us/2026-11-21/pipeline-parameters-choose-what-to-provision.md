@@ -11,6 +11,7 @@ category: "Cloud & DevOps"
 tags: ["terraform", "azure-devops", "github-actions", "iac", "tfstate", "modules", "platform-engineering", "azure"]
 readingTime: "18 min"
 heroImage: ../../../../assets/blog/parametros-selecionam-stacks.webp
+translationKey: pipeline-parameters
 lang: "en"
 draft: false
 ---

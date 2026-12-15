@@ -9,6 +9,7 @@ author:
 category: "AI & MLOps"
 tags: ["claude", "claude-code", "ia", "devops", "platform-engineering", "terraform", "kubernetes", "github-actions", "azure"]
 readingTime: "14 min"
+translationKey: claude-md
 lang: "pt"
 draft: false
 ---
