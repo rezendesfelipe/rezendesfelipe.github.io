@@ -1,0 +1,195 @@
+---
+title: How I use skills and agents to review Azure environments with the Well-Architected Framework
+description: A walkthrough of a read-only Azure review across multiple subscriptions with Claude Code, Codex, or Gemini CLI, from gathering evidence to producing a report and editable diagrams.
+pubDate: 2026-12-15
+heroImage: ../../../../assets/blog/azure-well-architected-review.webp
+lang: en
+tags:
+  - azure
+  - cloud-architecture
+  - applied-ai
+  - ai-agents
+  - well-architected
+category: Applied AI
+draft: false
+---
+
+# What can we actually tell about an Azure environment?
+
+One of the simplest questions I ask in an architecture review is how long the application can be down. I can open the Azure portal, find a backup vault, and check the retention policy. I still need someone on the business side to tell me whether four hours of downtime is acceptable.
+
+I kept running into that distinction while building [agent-skills](https://github.com/rezendesfelipe/agent-skills). I wanted to automate evidence collection across subscriptions, make it easy to trace each finding back to its source, and save time with the team for decisions that need their input.
+
+One change I made during testing was to bring the questionnaire into the Claude Code session. When we're already discussing disaster recovery, I'd much rather answer a question right there than pause the review to edit a JSON file.
+
+## Who I built this for
+
+Imagine your platform team has just taken over an environment that spans several Azure subscriptions. Or maybe you've just joined the company and you're trying to understand what's running in the cloud. Someone provisioned part of the infrastructure through the portal. The latest diagram is out of date, and the operations team needs to decide where to start investigating.
+
+That's when I use the `azure-waf-reviewer` agent. Here, WAF stands for the [Well-Architected Framework](https://learn.microsoft.com/en-us/azure/well-architected/). The review covers security, reliability, cost optimization, operational excellence, and performance efficiency. The catalog includes a selection of checks for each pillar. I include the coverage breakdown with the report so readers can see exactly what we checked.
+
+## How I split up the work
+
+A skill bundles the instructions, references, and tools for a task. The agent coordinates the steps and keeps track of the review. Three skills do most of the work.
+
+- **azure-waf-review** collects data with read-only access, records coverage, and checks the integrity of the saved evidence.
+- **architecture-diagram** turns the observed topology into diagrams you can edit in draw.io.
+- **assessment-report** organizes findings, recommendations, and references into a report with supporting appendices.
+
+The collector runs predefined queries. The agent interprets the results and drafts the assessment. Verification commands check references and totals before the report is generated. I'm responsible for checking the interpretation and deciding what goes to the client.
+
+The repository also includes **docs-generator** for producing documents, along with **azure-terraform-stacks** and its **stacks-auditor** agent for Terraform modules and stacks. I use the auditor for questions about infrastructure code. When I want to know what's running in Azure, I start with the Azure review.
+
+## How I set up the review
+
+For a live review, I start with a dedicated identity that has Reader and Security Reader access at the approved scope. I also check inherited permissions and access granted through group membership. I use an isolated environment with Node.js 20 or later, the Azure CLI, and my chosen AI tool. On WSL, I follow the project's [isolation instructions](https://github.com/rezendesfelipe/agent-skills#azure-waf-review-the-plugin-and-its-agent).
+
+Before you start, confirm that your organization allows you to send conversation data to the model provider. Even with names hidden, the topology and findings can reveal sensitive information.
+
+In a Linux terminal, I set up the Azure profile and working directory. This example assumes a fresh installation. If you already have a compatible checkout, use its path instead.
+
+```bash
+git clone --branch main https://github.com/rezendesfelipe/agent-skills.git "$HOME/agent-skills"
+export AZURE_CONFIG_DIR="$HOME/.azure-review"
+mkdir -p -m 700 "$AZURE_CONFIG_DIR"
+az login --tenant "<TENANT-ID>" --use-device-code
+mkdir -p "$HOME/review-azure"
+cd "$HOME/review-azure"
+```
+
+Replace the tenant ID before signing in. To list the available skills and agents, I run `node "$HOME/agent-skills/bin/agent-skills.mjs" list`. From here, follow the instructions for your tool. The reviewer produces its report in Brazilian Portuguese, so the sample prompts keep that output language.
+
+## Running the review in Claude Code
+
+I install both plugins through the Claude Code marketplace so Claude also loads the hook that restricts the reviewer's commands.
+
+```text
+/plugin marketplace add rezendesfelipe/agent-skills
+/plugin install assessment-report@rezendesfelipe-agent-skills
+/plugin install azure-waf-review@rezendesfelipe-agent-skills
+```
+
+The npm installation doesn't include the marketplace hooks. I avoid installing the same agent through both channels.
+
+In the review directory, I register the local consent form once and start Claude Code.
+
+```bash
+WAF="$HOME/agent-skills/plugins/azure-waf-review/skills/azure-waf-review"
+claude mcp add --transport stdio --scope local waf-consent -- node "$WAF/scripts/claude-consent.mjs" "$PWD"
+claude
+```
+
+I check the plugins with `/plugin` and the `waf-consent` connection with `/mcp`. That local server displays the forms. The collector uses the Azure CLI profile.
+
+### The prompt I'd use in Claude Code
+
+Let's say I have two subscriptions called Store-Hub and Store-Prod. From the review directory, I start with this request.
+
+```text
+Run a read-only review of all five pillars of the Azure Well-Architected
+Framework. I expect two subscriptions in the active tenant.
+
+Open the waf-consent form without arguments and wait for my answers.
+Show me the scope you found and wait for my confirmation before
+collecting evidence. Pass the returned run ID to azure-waf-reviewer.
+
+Ask any outstanding questions in this conversation and wait for my
+answers. Record where evidence is missing. Generate the report in
+Brazilian Portuguese, its appendices, and an editable diagram showing
+verified relationships. List the file paths and assessment limitations.
+Do not change anything in Azure.
+```
+
+In the form, I choose a new run ID such as `store01` and select `prod` because production is in scope. I enter `Store-Hub,Store-Prod` in the filter. The comma means **OR**. The filter matches parts of names, so a subscription called Store-Prod-Old could also appear. That's why I check both the list and the count before approving. I start a separate run for each tenant.
+
+## Running the review in Codex or Google's Gemini CLI
+
+If you already use [Codex](https://developers.openai.com/codex/skills/) or [Gemini CLI](https://geminicli.com/docs/cli/skills/), you can conduct the review in the main conversation. I use the three skills directly. The installer blocks conversion of the `azure-waf-reviewer` agent because some of its tool restrictions depend on Claude Code. I leave that safeguard in place and review commands before allowing them to run.
+
+### Choose where to install the skills
+
+In the same terminal where I set up the Azure profile, I set the path to the project's CLI.
+
+```bash
+CLI="$HOME/agent-skills/bin/agent-skills.mjs"
+```
+
+**For Codex**, I install the skills in `~/.agents/skills/`.
+
+```bash
+node "$CLI" add azure-waf-review architecture-diagram assessment-report --tool codex --scope user
+WAF="$HOME/.agents/skills/azure-waf-review"
+```
+
+**For Gemini CLI**, I use the following command. The skills go in `~/.gemini/skills/`.
+
+```bash
+node "$CLI" add azure-waf-review architecture-diagram assessment-report --tool gemini --scope user
+WAF="$HOME/.gemini/skills/azure-waf-review"
+```
+
+### Confirm the subscriptions in the terminal
+
+I'll use the same fictional Store-Hub and Store-Prod subscriptions. In this workflow, I run the consent command myself before starting the conversation. First I check the tenant, name, and ID of each subscription.
+
+```bash
+cd "$HOME/review-azure"
+az account list --query "[?name=='Store-Hub' || name=='Store-Prod'].{Name:name,ID:id,Tenant:tenantId,State:state}" --output table
+```
+
+Substitute your subscription names. Check that both subscriptions are enabled and belong to the same tenant. Copy the two values from the ID column into the command below. Choose a fresh run ID if you've already used this one in Claude and want to collect new evidence.
+
+```bash
+node "$WAF/scripts/waf.mjs" consent \
+  --run-id store01 \
+  --stage prod \
+  --expected-subs 2 \
+  --subscriptions "<STORE-HUB-ID>,<STORE-PROD-ID>" \
+  --redact strict
+```
+
+I read through the scope and answer the confirmation prompts. I start the session only after the command succeeds. The value of `--expected-subs` should match the number of subscriptions you intend to review.
+
+### Start the conversation
+
+In **Codex**, I run `codex` in the same directory, check the available skills with `/skills`, and start my request with `$azure-waf-review`. In **Gemini CLI**, I run `gemini`, check the list with `/skills list`, and ask Gemini to activate the `azure-waf-review` skill. If it's missing, I check that Agent Skills is enabled and restart the session.
+
+Then I use the same prompt in either tool.
+
+```text
+Use the azure-waf-review skill in this conversation. I've already
+confirmed consent for run store01 covering two production subscriptions.
+Check the saved consent and show me the plan. Wait for my approval
+before collecting evidence. If the scope differs, stop and tell me.
+
+Review all five pillars with read-only access. Ask any outstanding
+questions here and wait for my answers. Distinguish what you observed
+in Azure from what I tell you. Flag any gaps in the evidence.
+
+Use architecture-diagram for the draw.io file and assessment-report
+for the report in Brazilian Portuguese. Verify the integrity seal and
+use waf.mjs render. List the output paths. Do not sign in or change
+anything in Azure. Leave the report approval to me.
+```
+
+## What I bring to the architecture review meeting
+
+The first file I open is `waf-review/store01/coverage.md`. If a metrics query failed, I can't use it to justify downsizing a resource. I record the gap and agree with the team on how to get the historical data. That changes what I discuss first with FinOps.
+
+Then I turn to three other outputs from the same run.
+
+- In `assessment.json`, I trace each finding back to the evidence it cites.
+- In `report/report.md`, I read the summary and recommendations. The appendices give me the details I need to investigate further. For PDF or DOCX export with docs-generator, I use `report/report.source.md`.
+- In the `.drawio` files, I review how resources are distributed across subscriptions and resource groups. A missing connection in the diagram can mean we're missing evidence. I check before concluding that two networks are isolated.
+
+For an internal meeting, I can request a copy with resource and resource group names if the local alias map is still available. That copy stays outside the shared folder. Before sending a diagram outside the team, I use only the version generated in `strict` mode and review its contents.
+
+If the conversation gets interrupted, I return to the same directory and ask the tool to resume `store01`, verify the seal, preserve existing findings, and incorporate the answers already recorded. I keep the compatible catalog version until the review is complete.
+
+## Back to the downtime question
+
+If the business can tolerate four hours of downtime, I bring the stated recovery objective, the backup policy I found, and the date of the last restore test, if available. If there's no record of a test, we have something concrete to discuss with operations. Who will run the restore? When? How will we measure the time until the application is serving users again?
+
+That's what I want from an architecture review. The generated report is marked as awaiting human review. Talking to the people who run the application is what turns a recommendation into an architecture decision.
+
+You can find the [code, sample prompts, and full procedure on GitHub](https://github.com/rezendesfelipe/agent-skills/tree/main).

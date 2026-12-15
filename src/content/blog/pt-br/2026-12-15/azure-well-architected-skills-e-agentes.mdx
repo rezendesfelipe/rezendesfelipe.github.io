@@ -1,0 +1,195 @@
+---
+title: Como uso skills e agentes para revisar ambientes Azure com o Well-Architected Framework
+description: Da seleção de assinaturas ao relatório em português e aos diagramas editáveis, veja como conduzir uma revisão de arquitetura com Claude Code, Codex ou Gemini CLI e evidências do Azure.
+pubDate: 2026-12-15
+heroImage: ../../../../assets/blog/azure-well-architected-review.webp
+lang: pt
+tags:
+  - azure
+  - arquitetura-cloud
+  - ia-aplicada
+  - ia-agentes
+  - well-architected
+category: IA Aplicada
+draft: false
+---
+
+# O que dá para afirmar sobre um ambiente Azure?
+
+Uma das perguntas mais simples que faço em uma revisão de arquitetura é quanto tempo a aplicação pode ficar indisponível. Posso abrir o portal, encontrar um cofre de backup e conferir a política de retenção. Ainda preciso conversar com alguém do negócio para saber se quatro horas de indisponibilidade são aceitáveis.
+
+Essa diferença apareceu várias vezes enquanto eu desenvolvia o [agent-skills](https://github.com/rezendesfelipe/agent-skills). Eu queria automatizar o trabalho de reunir evidências de várias assinaturas, manter o caminho de volta até a origem de cada achado e reservar para a conversa com a equipe as decisões que dependem dela.
+
+Uma das mudanças que fiz durante os testes foi trazer o questionário para a própria sessão do Claude Code. Faz muito mais sentido responder sobre recuperação de desastres enquanto estou discutindo a arquitetura do que interromper a revisão para editar um arquivo JSON.
+
+## Para quem eu construí isso
+
+Pense em uma equipe de plataforma que acabou de assumir um ambiente com várias assinaturas, ou até mesmo em você, chegando à empresa agora e querendo entender como está o ambiente cloud. Parte da infraestrutura foi criada pelo portal. O último diagrama está desatualizado, e a equipe de operações precisa decidir por onde investigar primeiro.
+
+Esse é o cenário em que uso o agente `azure-waf-reviewer`. Aqui, WAF significa [Well-Architected Framework](https://learn.microsoft.com/pt-br/azure/well-architected/). A revisão abrange segurança, confiabilidade, otimização de custos, excelência operacional e eficiência de desempenho. O catálogo abrange uma seleção de verificações de cada pilar. A cobertura acompanha o relatório para tornar esse limite visível.
+
+## Como dividi o trabalho
+
+Uma skill reúne instruções, referências e ferramentas para uma tarefa. O agente coordena as etapas e mantém o contexto da revisão. Na prática, três skills participam diretamente.
+
+- **azure-waf-review** coleta dados em modo de leitura, registra a cobertura e verifica a integridade das evidências salvas.
+- **architecture-diagram** transforma a topologia observada em diagramas editáveis no draw.io.
+- **assessment-report** organiza achados, recomendações e referências em um relatório com anexos.
+
+O coletor executa consultas predefinidas. O agente interpreta os resultados e redige a avaliação. Os comandos de verificação conferem as referências e os totais antes de gerar o relatório. Eu continuo responsável por validar a interpretação e por decidir o que vai para o cliente.
+
+O repositório também tem a skill **docs-generator** para gerar documentos e a **azure-terraform-stacks**, acompanhada do agente **stacks-auditor**, para quem trabalha com módulos e stacks de Terraform. Uso o auditor quando a pergunta é sobre o código da infraestrutura. Para entender o que está implantado, começo pela revisão do Azure.
+
+## Como preparo o ambiente para a revisão
+
+Para uma revisão real, começo com uma identidade dedicada, com Reader e Security Reader no escopo aprovado. Confiro também as permissões herdadas e as recebidas por grupos. Uso um ambiente isolado com Node.js 20 ou superior, Azure CLI e a ferramenta escolhida para a revisão. No WSL, sigo as [instruções de isolamento do projeto](https://github.com/rezendesfelipe/agent-skills#azure-waf-review-the-plugin-and-its-agent).
+
+Antes de começar, confirme se a organização permite enviar os dados da conversa ao provedor do modelo. Mesmo com nomes ocultos, a topologia e os achados podem revelar informações sensíveis.
+
+No terminal Linux, preparo o perfil do Azure e a pasta de trabalho. O exemplo considera uma instalação nova. Se você já tiver o repositório, use o caminho da sua cópia compatível.
+
+```bash
+git clone --branch main https://github.com/rezendesfelipe/agent-skills.git "$HOME/agent-skills"
+export AZURE_CONFIG_DIR="$HOME/.azure-revisao"
+mkdir -p -m 700 "$AZURE_CONFIG_DIR"
+az login --tenant "<ID-DO-TENANT>" --use-device-code
+mkdir -p "$HOME/revisao-azure"
+cd "$HOME/revisao-azure"
+```
+
+Substitua o identificador do tenant antes do login. Para consultar o catálogo de skills e agentes no terminal, uso `node "$HOME/agent-skills/bin/agent-skills.mjs" list`. A partir daqui, siga apenas o caminho da ferramenta que você vai usar.
+
+## Como executar no Claude Code
+
+No Claude Code, instalo os dois plugins pelo marketplace para carregar também o hook que restringe os comandos do revisor.
+
+```text
+/plugin marketplace add rezendesfelipe/agent-skills
+/plugin install assessment-report@rezendesfelipe-agent-skills
+/plugin install azure-waf-review@rezendesfelipe-agent-skills
+```
+
+A instalação via npm não inclui os hooks do marketplace. Evito instalar o mesmo agente em ambos os caminhos.
+
+Na mesma pasta, registro o formulário local de consentimento uma vez e abro o Claude Code.
+
+```bash
+WAF="$HOME/agent-skills/plugins/azure-waf-review/skills/azure-waf-review"
+claude mcp add --transport stdio --scope local waf-consent -- node "$WAF/scripts/claude-consent.mjs" "$PWD"
+claude
+```
+
+Dentro do Claude, confiro os plugins em `/plugin` e a conexão do `waf-consent` em `/mcp`. Esse servidor local apresenta os formulários. A coleta usa o perfil da Azure CLI.
+
+### O prompt que eu usaria no Claude Code
+
+Imagine duas assinaturas chamadas Loja-Hub e Loja-Prod. Na pasta da revisão, começo com este pedido.
+
+```text
+Faça uma revisão somente leitura dos cinco pilares do Azure
+Well-Architected Framework. Espero duas assinaturas no tenant ativo.
+
+Abra o formulário waf-consent sem argumentos e aguarde minhas
+respostas. Mostre o escopo encontrado e espere minha confirmação
+antes da coleta. Use o ID retornado ao delegar ao azure-waf-reviewer.
+
+Faça as perguntas pendentes nesta conversa e espere minhas respostas.
+Registre o que ficou sem evidência. Gere o relatório em português,
+os anexos e o diagrama editável com as relações verificadas.
+Informe os caminhos dos arquivos e as limitações da análise.
+Não altere o Azure.
+```
+
+No formulário, escolho um identificador novo, como `loja01`, e a etapa `prod`, porque há produção no escopo. No filtro digito `Loja-Hub,Loja-Prod`. A vírgula significa **OU**. Como a busca aceita trechos do nome, uma assinatura chamada Loja-Prod-Antiga também poderia aparecer. Por isso confiro a lista e a quantidade antes de aprovar. Para outro tenant, abro uma execução separada.
+
+## Como executar no Codex ou no Gemini CLI do Google
+
+Se você já trabalha no [Codex](https://developers.openai.com/codex/skills/) ou no [Gemini CLI](https://geminicli.com/docs/cli/skills/), pode fazer a revisão na própria conversa. Aqui uso as três skills diretamente. O instalador bloqueia a conversão do agente `azure-waf-reviewer` porque parte das restrições de ferramentas depende do Claude Code. Mantenho esse bloqueio e reviso os comandos antes de autorizar a execução.
+
+### Escolha onde instalar as skills
+
+No terminal em que preparei o perfil do Azure, defino o caminho da CLI do projeto.
+
+```bash
+CLI="$HOME/agent-skills/bin/agent-skills.mjs"
+```
+
+**Para o Codex**, instalo as skills em `~/.agents/skills/`.
+
+```bash
+node "$CLI" add azure-waf-review architecture-diagram assessment-report --tool codex --scope user
+WAF="$HOME/.agents/skills/azure-waf-review"
+```
+
+**Para o Gemini CLI**, uso o comando abaixo. As skills ficam em `~/.gemini/skills/`.
+
+```bash
+node "$CLI" add azure-waf-review architecture-diagram assessment-report --tool gemini --scope user
+WAF="$HOME/.gemini/skills/azure-waf-review"
+```
+
+### Confirme as assinaturas no terminal
+
+Vou usar as mesmas assinaturas fictícias, Loja-Hub e Loja-Prod. A diferença é que, neste fluxo, eu mesmo executo o consentimento antes de abrir a conversa. Primeiro confiro o tenant, o nome e o identificador de cada assinatura.
+
+```bash
+cd "$HOME/revisao-azure"
+az account list --query "[?name=='Loja-Hub' || name=='Loja-Prod'].{Nome:name,ID:id,Tenant:tenantId,Estado:state}" --output table
+```
+
+Troque os nomes pelos do seu ambiente. Confira se as duas assinaturas estão ativas e pertencem ao mesmo tenant. Depois substitua os dois identificadores abaixo pelos valores da coluna ID. Use um identificador de execução novo. Se já fez essa revisão no Claude, escolha outro nome para uma nova coleta.
+
+```bash
+node "$WAF/scripts/waf.mjs" consent \
+  --run-id loja01 \
+  --stage prod \
+  --expected-subs 2 \
+  --subscriptions "<ID-DA-LOJA-HUB>,<ID-DA-LOJA-PROD>" \
+  --redact strict
+```
+
+Leio o escopo e respondo às confirmações. Só abro a sessão quando o comando termina com sucesso. O número em `--expected-subs` precisa corresponder à quantidade de assinaturas que espero revisar.
+
+### Comece a conversa
+
+No **Codex**, executo `codex` nessa mesma pasta, confiro as skills com `/skills` e começo o pedido com `$azure-waf-review`. No **Gemini CLI**, executo `gemini`, confiro a lista com `/skills list` e peço para ativar a skill `azure-waf-review`. Se ela não aparecer, verifico se o suporte a Agent Skills está habilitado e reinicio a sessão.
+
+Depois uso o mesmo pedido nas duas ferramentas.
+
+```text
+Use a skill azure-waf-review na conversa atual. Já confirmei o
+consentimento da execução loja01 para duas assinaturas em produção.
+Confira o consentimento salvo e apresente o plano. Aguarde meu
+aceite antes de coletar. Se o escopo divergir, pare e me avise.
+
+Revise os cinco pilares em modo somente leitura. Faça as perguntas
+pendentes aqui e aguarde minhas respostas. Separe o que foi observado
+no Azure do que eu informar e sinalize o que ficou sem evidência.
+
+Use architecture-diagram para gerar o draw.io e assessment-report
+para o relatório em português. Verifique o selo e use waf.mjs render.
+Mostre os caminhos dos arquivos. Não faça login, não altere o Azure
+e deixe a aprovação do relatório comigo.
+```
+
+## O que eu levo para a reunião de arquitetura
+
+Abro primeiro o arquivo `waf-review/loja01/coverage.md`. Se uma consulta de métricas falhou, não tenho base para recomendar uma redução de capacidade a partir daquela consulta. Registro a lacuna e combino como obter a série histórica. Essa leitura muda a ordem da conversa com o time de FinOps.
+
+Em seguida, uso estes arquivos da mesma execução.
+
+- Em `assessment.json`, acompanho o vínculo entre o achado e a evidência citada.
+- Em `report/report.md`, leio o resumo e as recomendações. Os anexos ajudam a investigar os detalhes. Para gerar PDF ou DOCX com o docs-generator, uso `report/report.source.md`.
+- Nos arquivos `.drawio`, reviso a distribuição dos recursos por assinatura e grupo. Uma conexão ausente no desenho pode indicar falta de evidência. Confirmo isso antes de concluir que duas redes estão isoladas.
+
+Para uma reunião interna, posso pedir uma cópia com nomes de recursos e grupos quando o mapa local de aliases está disponível. Essa cópia fica fora da pasta compartilhada. Para enviar o desenho a terceiros, uso apenas a versão produzida em modo `strict` e reviso o conteúdo antes do envio.
+
+Se a conversa for interrompida, volto à mesma pasta e peço para retomar `loja01`, verificar o selo, preservar os achados e incorporar as respostas já registradas. Mantenho a versão compatível do catálogo até encerrar a revisão.
+
+## Voltando à pergunta sobre indisponibilidade
+
+Se o negócio tolera quatro horas de parada, levo à reunião o objetivo de recuperação informado, a política observada e, quando disponível, a data do último teste de restauração. Se faltar o teste, temos uma ação concreta para discutir com operações. Quem vai executar a restauração, quando e como vamos medir o tempo até a aplicação voltar a atender?
+
+É esse o resultado que procuro numa revisão. O relatório sai marcado como pendente de revisão humana. A conversa com quem opera a aplicação é o que transforma uma recomendação em uma decisão de arquitetura.
+
+O [código, os exemplos de prompts e o procedimento completo](https://github.com/rezendesfelipe/agent-skills/tree/main) estão disponíveis no GitHub.
