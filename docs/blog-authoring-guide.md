@@ -77,6 +77,7 @@ draft: false                       # true = hidden from listing, false = publish
 | `category` | – | Must match one of the 8 top categories (see §6) |
 | `tags` | – | Lowercase, hyphenated; as many as relevant |
 | `readingTime` | – | e.g. `"12 min"` – no auto-calculation |
+| `translationKey` | – | Give the Portuguese and English versions the same unique key, e.g. `azure-well-architected`. Without a published translation, the language switch opens the other blog index. |
 | `lang` | – | `"pt"` (default) or `"en"` |
 | `draft` | – | Defaults to `false`; set `true` to hide while writing |
 | `heroImage` | – | Relative path to an image in `src/assets/` |

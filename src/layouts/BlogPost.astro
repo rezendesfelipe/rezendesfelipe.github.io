@@ -12,14 +12,24 @@ const { title, description, pubDate, updatedDate, heroImage, author, category, r
 const isEN = Astro.url.pathname.startsWith('/en/');
 const lang = isEN ? 'en' : 'pt';
 
+const now = new Date();
+const published = await getCollection('blog', (p) => !p.data.draft && p.data.pubDate <= now);
+const { translationKey } = Astro.props;
+const translations = translationKey
+  ? published.filter((p) => p.data.translationKey === translationKey && p.data.lang !== lang)
+  : [];
+if (translations.length > 1) throw new Error(`Duplicate blog translation for ${translationKey}`);
+const otherBlog = isEN ? '/blog/' : '/en/blog/';
+const altHref = translations.length ? `${otherBlog}${translations[0].id}/` : otherBlog;
+
 // Related posts: same category or shared tags (excluding this post)
-const allPosts = (await getCollection('blog', (p) => !p.data.draft && (p.data.lang ?? 'pt') === lang)).sort(
+const allPosts = published.filter((p) => p.data.lang === lang).sort(
   (a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf()
 );
 const currentUrl = Astro.url.pathname;
 const related = allPosts
   .filter((p) => {
-    if (`/blog/${p.id}/` === currentUrl) return false;
+    if (`${isEN ? '/en' : ''}/blog/${p.id}/` === currentUrl) return false;
     const sameCategory = category && p.data.category === category;
     const sharedTags = (tags ?? []).some((t) => (p.data.tags ?? []).includes(t));
     return sameCategory || sharedTags;
@@ -49,7 +59,7 @@ const articleSchema = {
 };
 ---
 
-<html lang="pt-BR">
+<html lang={isEN ? 'en-US' : 'pt-BR'}>
   <head>
     <BaseHead title={title} description={description} image={heroImage} />
     <script type="application/ld+json" set:html={JSON.stringify(articleSchema)} />
@@ -364,7 +374,7 @@ const articleSchema = {
   </head>
 
   <body>
-    <SiteNav lang={lang} active="blog" />
+    <SiteNav lang={lang} active="blog" altHref={altHref} />
 
     <div class="post-wrap">
       <article class="post-article">
