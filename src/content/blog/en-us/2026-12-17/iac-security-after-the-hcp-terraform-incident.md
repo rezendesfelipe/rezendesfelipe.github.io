@@ -2,6 +2,7 @@
 title: "IaC security after the HCP Terraform incident: what changes in your pipeline"
 description: "What we know about the HCP Terraform incident, why your IaC control plane is a tier zero system, and practical defenses for state, credentials, supply chain and policy."
 pubDate: 2026-12-17
+heroImage: ../../../../assets/blog/iac-security-hcp-terraform-en.webp
 author:
   name: "Felipe Rezende"
   role: "Cloud & DevOps Architect"
