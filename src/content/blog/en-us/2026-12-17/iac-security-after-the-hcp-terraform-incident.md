@@ -16,7 +16,7 @@ draft: false
 ---
 
 > **TL;DR**
-> - Between December 5 and 15, 2026, HashiCorp dealt with an attack on its CI systems and then with unauthorized access to HCP Terraform, which stayed suspended for about five days. A "small subset" of customers was impacted and notified directly.
+> - Between December 5 and 15, 2026, HashiCorp dealt with an attack on its CI systems and then with unauthorized access to HCP Terraform, which stayed suspended for about five and a half days. A "small subset" of customers was impacted and notified directly.
 > - HashiCorp has **not disclosed** how the intruder got in, what data was read, or whether the two events are connected. Anything beyond the official bulletin is a hypothesis.
 > - The lesson applies to every IaC platform, managed or self-run: wherever `plan` and `apply` execute holds your state, variables, tokens and trust relationships with your cloud. It is a **tier zero** system.
 > - Defenses that pay off now: credential inventory and rotation, OIDC with exact subjects and separate plan and apply roles, secrets out of state, a lock file with hashes, pinned modules, policy as code in the pipeline, and exported audit logs.

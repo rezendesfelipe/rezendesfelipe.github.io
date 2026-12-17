@@ -16,7 +16,7 @@ draft: false
 ---
 
 > **TL;DR**
-> - Entre 5 e 15 de dezembro de 2026, a HashiCorp tratou um ataque aos seus sistemas de CI e, depois, um acesso não autorizado ao HCP Terraform, que ficou suspenso por cerca de cinco dias. Um "pequeno subconjunto" de clientes foi afetado e notificado diretamente.
+> - Entre 5 e 15 de dezembro de 2026, a HashiCorp tratou um ataque aos seus sistemas de CI e, depois, um acesso não autorizado ao HCP Terraform, que ficou suspenso por cerca de cinco dias e meio. Um "pequeno subconjunto" de clientes foi afetado e notificado diretamente.
 > - A HashiCorp **não divulgou** como o invasor entrou, quais dados foram lidos nem se os dois eventos estão ligados. Trate qualquer afirmação além do boletim oficial como hipótese.
 > - A lição vale para qualquer plataforma de IaC, gerenciada ou própria: o lugar onde o `plan` e o `apply` rodam guarda state, variáveis, tokens e relações de confiança com a sua nuvem. É um sistema **tier zero**.
 > - Defesas que dão resultado já: inventário e rotação de credenciais, OIDC com escopo exato e papéis separados para plan e apply, segredos fora do state, lock file com hashes, módulos fixados, policy as code no pipeline e logs de auditoria exportados.
