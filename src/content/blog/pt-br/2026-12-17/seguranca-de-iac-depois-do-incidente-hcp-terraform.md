@@ -23,13 +23,13 @@ draft: false
 
 ---
 
-> **Como ler este artigo.** Todo link aponta para comunicado oficial, documentação ou pesquisa publicada. Separei o que a HashiCorp confirmou do que foi reportado por terceiros. Quando uma ideia é minha, e não da fonte, eu marco como **leitura minha**. O código é simplificado para explicar o desenho: adapte nomes, versões e permissões ao seu ambiente e teste em dev antes. Fatos conferidos em 16/12/2026; a investigação da HashiCorp continua aberta.
+> **Como ler este artigo.** Todo link aponta para comunicado oficial, documentação ou pesquisa publicada. Separei o que a HashiCorp confirmou do que foi reportado por terceiros. Quando uma ideia é minha, e não da fonte, eu marco como **leitura minha**. O código é simplificado para explicar o desenho: adapte nomes, versões e permissões ao seu ambiente e teste em dev antes. Fatos conferidos em 17/12/2026. A HashiCorp concluiu a apuração sobre as chaves de assinatura, mas ainda não divulgou a causa nem o escopo do acesso ao HCP Terraform.
 
 ---
 
 ## O que aconteceu
 
-A fonte primária é o boletim [HCSEC-2026-64](https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems-updated-december-9-2026/78844), atualizado várias vezes, junto com a [página de status do incidente](https://status.hashicorp.com/incidents/01M9DS6RZCX399J3JDHHHVJ65W). Os horários abaixo estão em UTC, como no boletim.
+A fonte primária é o boletim [HCSEC-2026-64](https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems-updated-december-15-2026/78844), atualizado várias vezes, junto com a [página de status do incidente](https://status.hashicorp.com/incidents/01M9DS6RZCX399J3JDHHHVJ65W). Os horários abaixo estão em UTC, como no boletim.
 
 | Data | O que a HashiCorp confirmou |
 |---|---|
@@ -38,13 +38,17 @@ A fonte primária é o boletim [HCSEC-2026-64](https://discuss.hashicorp.com/t/h
 | 08/12, 21:49 | Não encontrou evidência de comprometimento ou exfiltração da chave de assinatura Signore1, nem assinatura não autorizada entre 4 e 8/12. |
 | 09/12, 16:13 | Identificou acesso não autorizado no ambiente do HCP Terraform e suspendeu o serviço. Produtos self-managed (Terraform, Vault, Packer, Boundary, Consul, Nomad) não foram afetados. |
 | 11/12, 18:25 | Informou que "um pequeno subconjunto de clientes" foi impactado e notificado diretamente. |
-| 15/12, 05:33 | Serviço restaurado (noite de 14/12 no horário dos EUA). Auto-apply desligado em todos os workspaces. Retenção de audit log estendida até 26/11 para planos Standard e Premium, valendo até 28/12; depois volta aos 14 dias normais. |
+| 15/12, 05:33 | Serviço restaurado (noite de 14/12 no horário dos EUA). Auto-apply desligado em todos os workspaces. Retenção de audit log estendida até 26/11 para planos Standard e Premium, valendo até 28/12; depois volta aos 14 dias normais. Concluiu a apuração sobre as chaves de assinatura: nenhuma assinatura não autorizada entre 4 e 12/12. Cada organização religa as operações e o auto-apply por conta própria. |
 
 Na restauração, a HashiCorp listou o endurecimento que fez: rotação de credenciais de nuvem, de serviço para serviço, de controle de versão e de chaves criptográficas internas; nova segmentação de rede e políticas de confiança; reconstrução da infraestrutura de hospedagem e deploy do HCP Terraform; e remoção de **todos os bots** da organização no GitHub. Ela também afirma ter verificado a autenticidade das releases e de 16 canais oficiais de distribuição, incluindo o Terraform Registry. Providers de terceiros, comunitários e de parceiros ficaram **fora** desse escopo.
 
 ### O que foi reportado por terceiros
 
 A [Aikido Security](https://www.aikido.dev/blog/hcp-terraform-unauthorized-access) e o [BleepingComputer](https://bleepingcomputer.com/news/security/hashicorp-confirms-terraform-cloud-breach-suspends-services) relatam que duas contas de automação do GitHub da HashiCorp enviaram workflows e testes que roubavam segredos para 12 repositórios, e que credenciais saíram do CI de pelo menos seis deles, incluindo os providers de AWS, Azure e Google. Segundo esses relatos, nada chegou a uma branch padrão ou a uma release. A HashiCorp não confirmou esses detalhes.
+
+### O que os clientes relataram
+
+Segundo o [TechTarget](https://www.techtarget.com/news/hashicorps-sparse-crisis-comms-erode-customer-trust/877236/), a Ataccama revogou o acesso do HCP Terraform às contas de AWS e Azure poucas horas após a suspensão e terminou de rotacionar os segredos em 13/12. Como não conseguiu recuperar os arquivos de state junto à HashiCorp, reconstruiu o state internamente. A mesma reportagem cita a LanceDB antecipando a migração para uma ferramenta própria. No ecossistema Microsoft, o time do [Azure Verified Modules](https://azure.github.io/Azure-Verified-Modules/news/hcp-terraform-incident-hcsec-2026-64/) continuou lançando módulos no GitHub, mas não conseguiu publicá-los no Terraform Registry durante a indisponibilidade; as versões atrasadas saíram depois da restauração.
 
 ### O que ainda não se sabe
 
@@ -97,7 +101,7 @@ A HashiCorp desligou o auto-apply de todos os workspaces na restauração. É um
 4. **Rotacione na ordem que reduz exposição**: credenciais de nuvem primeiro, depois tokens da plataforma, conexões VCS e GitHub Apps, e por fim segredos embutidos no state (senhas de banco, chaves geradas).
 5. **Cruze os logs da nuvem** (Azure Activity Log, Entra sign-in logs, CloudTrail, Cloud Audit Logs) a partir de 05/12 com os IOCs do boletim e com as execuções que você reconhece.
 6. **Reative o auto-apply só onde fizer sentido.** Em produção, a minha recomendação é não reativar.
-7. **Pause upgrades automáticos** de Terraform e providers até a investigação fechar, como a própria HashiCorp orienta.
+7. **Pause upgrades automáticos** de Terraform e providers, como a HashiCorp orientou em 07/12. Até 17/12 ela não tinha retirado essa orientação nem respondido publicamente a [quem perguntou no fórum](https://discuss.hashicorp.com/t/hcsec-2026-64-clarification-on-provider-release-security-and-resuming-automated-upgrades/78944) se já dá para retomar.
 
 ## Defesas que valem para qualquer plataforma
 
@@ -248,13 +252,13 @@ deny contains msg if {
 
 ### Plano de contingência
 
-O HCP Terraform ficou fora do ar por cerca de cinco dias. **Leitura minha:** toda equipe que depende de uma plataforma de IaC gerenciada precisa de um procedimento documentado para rodar o Terraform fora dela. Isso significa ter uma cópia exportada e atualizada do state, identidades de break-glass com uso auditado e um runbook testado pelo menos uma vez por semestre.
+O HCP Terraform ficou fora do ar por cerca de cinco dias e meio, de 09/12 a 15/12. O caso da Ataccama, que precisou reconstruir o state por conta própria, mostra o custo de não ter uma cópia. **Leitura minha:** toda equipe que depende de uma plataforma de IaC gerenciada precisa de um procedimento documentado para rodar o Terraform fora dela. Isso significa ter uma cópia exportada e atualizada do state, identidades de break-glass com uso auditado e um runbook testado pelo menos uma vez por semestre.
 
 ## Alternativas, prós e contras
 
 | Opção | Prós | Contras | Impacto |
 |---|---|---|---|
-| Continuar no HCP Terraform, endurecido | Sem migração. Sentinel, credenciais dinâmicas por fase, run tasks e políticas já integrados. A HashiCorp reconstruiu a infraestrutura. | Concentra state, execução e confiança em um terceiro. Investigação ainda aberta. Retenção padrão de audit log curta. | Baixo esforço. Exige revisão de confiança OIDC, export de logs e plano de contingência. |
+| Continuar no HCP Terraform, endurecido | Sem migração. Sentinel, credenciais dinâmicas por fase, run tasks e políticas já integrados. A HashiCorp reconstruiu a infraestrutura. | Concentra state, execução e confiança em um terceiro. Causa e escopo do acesso ainda não divulgados. Retenção padrão de audit log curta. | Baixo esforço. Exige revisão de confiança OIDC, export de logs e plano de contingência. |
 | Outra plataforma gerenciada (Spacelift, env0, Scalr) | Recursos parecidos, alguns com suporte nativo a OpenTofu. | Mesmo risco estrutural de tier zero, só que com outro fornecedor. Custo de migração. | Médio. A decisão deve vir de due diligence de segurança, não da notícia. |
 | Pipeline próprio (GitHub Actions ou Azure DevOps) com state no seu storage | State, chaves e logs na sua conta. Controle total de rede e de identidade. | Você vira o operador: locking, aprovações, drift, políticas e runners são responsabilidade sua. O CI também é tier zero. | Médio a alto. Faz sentido para quem já tem maturidade de plataforma. |
 | OpenTofu com criptografia de state no cliente | O backend nunca vê o state em claro. Projeto open source na [CNCF](https://www.cncf.io/projects/opentofu/). Compatível com a maior parte do código Terraform. | Divergência crescente de recursos entre os dois projetos. Gestão de chaves passa a ser crítica. | Médio. Pode ser combinado com qualquer uma das opções acima. |
@@ -268,7 +272,7 @@ O incidente no HCP Terraform não mostrou uma falha do Terraform como linguagem.
 ## Perguntas frequentes
 
 **Quem usa Terraform self-managed ou Terraform Enterprise precisa fazer alguma coisa?**
-Segundo a HashiCorp, esses produtos não foram afetados pelo acesso ao HCP Terraform. As recomendações da própria HashiCorp para todos os usuários continuam valendo: lock file com hashes, providers de fontes oficiais e upgrades automáticos pausados até a investigação fechar.
+Segundo a HashiCorp, esses produtos não foram afetados pelo acesso ao HCP Terraform. As recomendações da própria HashiCorp para todos os usuários continuam valendo: lock file com hashes, providers de fontes oficiais e upgrades automáticos pausados até a HashiCorp retirar a orientação de 07/12.
 
 **Se eu já uso credenciais dinâmicas, preciso rotacionar algo?**
 Não há segredo estático de nuvem para rotacionar, mas revise as regras de confiança. Subjects com curinga e um único papel para plan e apply ampliam o que um token emitido pela plataforma consegue fazer.
@@ -278,9 +282,12 @@ Não sozinho. A criptografia de state no cliente reduz o que um backend comprome
 
 ## Referências
 
-- HashiCorp, [HCSEC-2026-64: Security Update Regarding HashiCorp CI Systems](https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems-updated-december-9-2026/78844)
+- HashiCorp, [HCSEC-2026-64: Security Update Regarding HashiCorp CI Systems](https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems-updated-december-15-2026/78844)
 - HashiCorp Status, [incidente do HCP Terraform](https://status.hashicorp.com/incidents/01M9DS6RZCX399J3JDHHHVJ65W)
 - Cloud Security Alliance, [HCP Terraform Breach: When the IaC Control Plane Holds Your Cloud Keys](https://labs.cloudsecurityalliance.org/research/csa-research-note-hcp-terraform-breach-state-credentials-202/)
+- HashiCorp Discuss, [HCSEC-2026-64: Clarification on provider release security and resuming automated upgrades](https://discuss.hashicorp.com/t/hcsec-2026-64-clarification-on-provider-release-security-and-resuming-automated-upgrades/78944)
+- TechTarget, [HashiCorp's sparse crisis comms erode customer trust](https://www.techtarget.com/news/hashicorps-sparse-crisis-comms-erode-customer-trust/877236/)
+- Azure Verified Modules, [AVM Impact from the HCP Terraform Incident (HCSEC-2026-64)](https://azure.github.io/Azure-Verified-Modules/news/hcp-terraform-incident-hcsec-2026-64/)
 - Aikido Security, [HashiCorp suspends HCP Terraform after finding unauthorized access](https://www.aikido.dev/blog/hcp-terraform-unauthorized-access)
 - The Hacker News, [HashiCorp Confirms HCP Terraform Breach Impacted Customers](https://thehackernews.com/2026/12/hashicorp-confirms-hcp-terraform-breach.html)
 - GitGuardian, [The State of Secrets Sprawl 2026](https://blog.gitguardian.com/the-state-of-secrets-sprawl-2026/)
