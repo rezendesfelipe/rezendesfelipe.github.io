@@ -179,34 +179,56 @@ Cruze o resultado com a lista de sistemas críticos. A [orientação de recupera
 
 ### 4. Leia da secundária quando a primária falhar
 
-Com RA-GRS ou RA-GZRS, o SDK de Blob em .NET consegue tentar leituras no endpoint secundário quando o primário falha. Junte isso a uma política de retry com tempo limite:
+Com RA-GRS ou RA-GZRS, a conta tem um endpoint secundário só de leitura, com o sufixo `-secondary` no nome. O script abaixo tenta ler um blob da primária com retry e espera crescente e, se ela não responder, lê da secundária. Ele usa o Azure CLI com `--auth-mode login`, então a identidade que roda o script precisa do papel Storage Blob Data Reader na conta.
 
-```csharp
-using Azure.Core;
-using Azure.Identity;
-using Azure.Storage.Blobs;
+```bash
+#!/usr/bin/env bash
+# Lê um blob da primária e, se ela falhar, da secundária (RA-GRS ou RA-GZRS)
+set -euo pipefail
 
-var options = new BlobClientOptions
-{
-    // Só funciona com RA-GRS ou RA-GZRS, e só para leituras (GET e HEAD)
-    GeoRedundantSecondaryUri = new Uri("https://minhaconta-secondary.blob.core.windows.net/")
-};
-options.Retry.Mode = RetryMode.Exponential;
-options.Retry.MaxRetries = 5;
-options.Retry.Delay = TimeSpan.FromSeconds(1);
-options.Retry.MaxDelay = TimeSpan.FromSeconds(30);
-options.Retry.NetworkTimeout = TimeSpan.FromSeconds(30);
+CONTA="minhaconta"
+CONTAINER="config"
+BLOB="app.json"
+DESTINO="./app.json"
 
-// Reutilize a mesma credencial: ela guarda o token em memória
-var credencial = new DefaultAzureCredential();
+# Endpoints montados pela convenção de nomes, sem consultar o ARM:
+# durante um incidente, o control plane também pode estar lento
+PRIMARIO="https://${CONTA}.blob.core.windows.net/"
+SECUNDARIO="https://${CONTA}-secondary.blob.core.windows.net/"
 
-var cliente = new BlobServiceClient(
-    new Uri("https://minhaconta.blob.core.windows.net/"),
-    credencial,
-    options);
+baixar() {
+  local endpoint="$1"
+  local espera=1
+  local tentativa
+  for tentativa in 1 2 3 4 5; do
+    if az storage blob download \
+        --blob-endpoint "$endpoint" \
+        --container-name "$CONTAINER" \
+        --name "$BLOB" \
+        --file "$DESTINO" \
+        --auth-mode login \
+        --timeout 30 \
+        --only-show-errors > /dev/null; then
+      return 0
+    fi
+    echo "Tentativa ${tentativa} falhou em ${endpoint}; nova tentativa em ${espera}s" >&2
+    sleep "$espera"
+    espera=$(( espera * 2 > 30 ? 30 : espera * 2 ))
+  done
+  return 1
+}
+
+if baixar "$PRIMARIO"; then
+  echo "Lido da primária"
+elif baixar "$SECUNDARIO"; then
+  echo "Primária indisponível: lido da secundária (o dado pode estar atrasado)" >&2
+else
+  echo "Primária e secundária indisponíveis" >&2
+  exit 1
+fi
 ```
 
-Dois cuidados. A secundária é atualizada de forma assíncrona, então a aplicação precisa aceitar dados um pouco atrasados. E escrita continua indisponível até a primária voltar ou até um failover.
+Três cuidados. A secundária é atualizada de forma assíncrona, então quem consome o arquivo precisa aceitar dados um pouco atrasados. Escrita continua indisponível até a primária voltar ou até um failover. E o `--auth-mode login` depende de um token do Entra ID: se a identidade também estiver com problema, como no incidente de DNS do dia 14, o script falha nas duas pontas. Para rotinas críticas, rode com identidade gerenciada a partir de um ambiente que você saiba que continua de pé.
 
 ### 5. Teste o failover antes de precisar dele
 

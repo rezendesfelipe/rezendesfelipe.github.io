@@ -179,34 +179,56 @@ Cross the result with your list of critical systems. The [Azure Storage disaster
 
 ### 4. Read from the secondary when the primary fails
 
-With RA-GRS or RA-GZRS, the .NET Blob SDK can retry reads against the secondary endpoint when the primary fails. Combine that with a retry policy that has timeouts:
+With RA-GRS or RA-GZRS, the account has a read-only secondary endpoint with a `-secondary` suffix in its name. The script below tries to read a blob from the primary with retries and growing waits and, if the primary does not respond, reads from the secondary. It uses the Azure CLI with `--auth-mode login`, so the identity running it needs the Storage Blob Data Reader role on the account.
 
-```csharp
-using Azure.Core;
-using Azure.Identity;
-using Azure.Storage.Blobs;
+```bash
+#!/usr/bin/env bash
+# Reads a blob from the primary and, if it fails, from the secondary (RA-GRS or RA-GZRS)
+set -euo pipefail
 
-var options = new BlobClientOptions
-{
-    // Only works with RA-GRS or RA-GZRS, and only for reads (GET and HEAD)
-    GeoRedundantSecondaryUri = new Uri("https://myaccount-secondary.blob.core.windows.net/")
-};
-options.Retry.Mode = RetryMode.Exponential;
-options.Retry.MaxRetries = 5;
-options.Retry.Delay = TimeSpan.FromSeconds(1);
-options.Retry.MaxDelay = TimeSpan.FromSeconds(30);
-options.Retry.NetworkTimeout = TimeSpan.FromSeconds(30);
+ACCOUNT="myaccount"
+CONTAINER="config"
+BLOB="app.json"
+TARGET="./app.json"
 
-// Reuse the same credential: it caches the token in memory
-var credential = new DefaultAzureCredential();
+# Endpoints built from the naming convention, without calling ARM:
+# during an incident, the control plane may be slow too
+PRIMARY="https://${ACCOUNT}.blob.core.windows.net/"
+SECONDARY="https://${ACCOUNT}-secondary.blob.core.windows.net/"
 
-var client = new BlobServiceClient(
-    new Uri("https://myaccount.blob.core.windows.net/"),
-    credential,
-    options);
+download() {
+  local endpoint="$1"
+  local wait=1
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    if az storage blob download \
+        --blob-endpoint "$endpoint" \
+        --container-name "$CONTAINER" \
+        --name "$BLOB" \
+        --file "$TARGET" \
+        --auth-mode login \
+        --timeout 30 \
+        --only-show-errors > /dev/null; then
+      return 0
+    fi
+    echo "Attempt ${attempt} failed on ${endpoint}; retrying in ${wait}s" >&2
+    sleep "$wait"
+    wait=$(( wait * 2 > 30 ? 30 : wait * 2 ))
+  done
+  return 1
+}
+
+if download "$PRIMARY"; then
+  echo "Read from the primary"
+elif download "$SECONDARY"; then
+  echo "Primary unavailable: read from the secondary (data may be stale)" >&2
+else
+  echo "Primary and secondary both unavailable" >&2
+  exit 1
+fi
 ```
 
-Two caveats. The secondary is updated asynchronously, so the application has to accept slightly stale data. And writes stay unavailable until the primary returns or you fail over.
+Three caveats. The secondary is updated asynchronously, so whoever consumes the file has to accept slightly stale data. Writes stay unavailable until the primary returns or you fail over. And `--auth-mode login` depends on an Entra ID token: if identity is impaired too, as in the December 14 DNS incident, the script fails on both ends. For critical jobs, run it with a managed identity from an environment you know stays up.
 
 ### 5. Test failover before you need it
 
